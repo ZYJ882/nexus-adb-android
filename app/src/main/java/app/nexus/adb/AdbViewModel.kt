@@ -19,6 +19,7 @@ import java.net.SocketTimeoutException
 class AdbViewModel(application: Application) : AndroidViewModel(application) {
     private val identityStore = AdbIdentityStore(application)
     private val gateway = AdbGateway(application, identityStore)
+    private val endpointChecker = EndpointChecker()
     private val repository = DeviceRepository(application)
     private val _uiState = MutableStateFlow(AdbUiState(identityReady = identityStore.hasIdentity()))
     val uiState: StateFlow<AdbUiState> = _uiState.asStateFlow()
@@ -28,9 +29,11 @@ class AdbViewModel(application: Application) : AndroidViewModel(application) {
             repository.devices.collectLatest { devices ->
                 _uiState.update { current ->
                     val validSessions = current.sessions.filterKeys { id -> devices.any { it.id == id } }
+                    val validProbes = current.endpointProbes.filterKeys { id -> devices.any { it.id == id } }
                     current.copy(
                         devices = devices,
                         sessions = validSessions,
+                        endpointProbes = validProbes,
                         selectedDeviceId = current.selectedDeviceId?.takeIf { selected -> devices.any { it.id == selected } }
                             ?: devices.firstOrNull()?.id,
                         identityReady = identityStore.hasIdentity()
@@ -163,6 +166,35 @@ class AdbViewModel(application: Application) : AndroidViewModel(application) {
         withContext(Dispatchers.IO) { gateway.disconnect(device.id) }
         repository.remove(device.id)
         addLog(device.id, "已删除本地记录", "已移除 ${device.alias} 的别名和端点；目标设备上的信任需由设备所有者在系统设置中撤销。")
+    }
+
+    fun probeSavedEndpoint(device: SavedDevice) {
+        val port = device.connectionPort
+        if (port == null) {
+            addFailure("缺少保存端口", "${device.alias} 没有可检测的连接端口。请在设备目录中删除后重新添加。")
+            return
+        }
+        _uiState.update { current ->
+            current.copy(
+                endpointProbes = current.endpointProbes + (
+                    device.id to EndpointProbe(
+                        reachability = EndpointReachability.Checking,
+                        detail = "正在验证 ${device.endpoint}",
+                        checkedAt = null,
+                        latencyMillis = null
+                    )
+                )
+            )
+        }
+        launchTask("正在检测 ${device.alias} 端点…") {
+            val result = withContext(Dispatchers.IO) { endpointChecker.probe(device.host, port) }
+            _uiState.update { current ->
+                current.copy(endpointProbes = current.endpointProbes + (device.id to result))
+            }
+            val title = if (result.reachability == EndpointReachability.Reachable) "端点可达" else "端点不可达"
+            val detail = "${device.endpoint} · ${result.detail}"
+            addLog(device.id, title, detail, isError = result.reachability != EndpointReachability.Reachable)
+        }
     }
 
     fun refreshSnapshot(device: SavedDevice) = launchTask("正在刷新 ${device.alias}…") {

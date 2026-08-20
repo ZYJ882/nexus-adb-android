@@ -51,6 +51,20 @@ data class DeviceSession(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+enum class EndpointReachability(val label: String) {
+    Unknown("未检测"),
+    Checking("检测中"),
+    Reachable("端点可达"),
+    Unreachable("端点不可达")
+}
+
+data class EndpointProbe(
+    val reachability: EndpointReachability = EndpointReachability.Unknown,
+    val detail: String = "尚未检测保存的端点",
+    val checkedAt: Long? = null,
+    val latencyMillis: Long? = null
+)
+
 data class OperationLog(
     val id: String = UUID.randomUUID().toString(),
     val timestamp: Long = System.currentTimeMillis(),
@@ -69,6 +83,7 @@ data class CommandResult(
 data class AdbUiState(
     val devices: List<SavedDevice> = emptyList(),
     val sessions: Map<String, DeviceSession> = emptyMap(),
+    val endpointProbes: Map<String, EndpointProbe> = emptyMap(),
     val selectedDeviceId: String? = null,
     val isBusy: Boolean = false,
     val busyLabel: String = "",
@@ -80,6 +95,8 @@ data class AdbUiState(
         get() = devices.firstOrNull { it.id == selectedDeviceId }
 
     fun sessionFor(deviceId: String): DeviceSession = sessions[deviceId] ?: DeviceSession()
+
+    fun probeFor(deviceId: String): EndpointProbe = endpointProbes[deviceId] ?: EndpointProbe()
 
     val connectedCount: Int
         get() = sessions.values.count { it.state == DeviceConnectionState.Connected }

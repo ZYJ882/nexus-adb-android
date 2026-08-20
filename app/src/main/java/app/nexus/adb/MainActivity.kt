@@ -402,8 +402,10 @@ private fun DevicesScreen(state: AdbUiState, viewModel: AdbViewModel, onOpenPair
                 DeviceCard(
                     device = device,
                     session = state.sessionFor(device.id),
+                    probe = state.probeFor(device.id),
                     selected = state.selectedDeviceId == device.id,
                     onSelect = { viewModel.selectDevice(device.id) },
+                    onProbe = { viewModel.probeSavedEndpoint(device) },
                     onConnect = { viewModel.connect(device) },
                     onDisconnect = { viewModel.disconnect(device) },
                     onRefresh = { viewModel.refreshSnapshot(device) },
@@ -428,8 +430,10 @@ private fun DevicesScreen(state: AdbUiState, viewModel: AdbViewModel, onOpenPair
 private fun DeviceCard(
     device: SavedDevice,
     session: DeviceSession,
+    probe: EndpointProbe,
     selected: Boolean,
     onSelect: () -> Unit,
+    onProbe: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onRefresh: () -> Unit,
@@ -460,6 +464,18 @@ private fun DeviceCard(
                 StatusBadge(session.state.label, statusColor)
             }
             Text(session.message, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+            EndpointProbeStatus(probe)
+            if (device.connectionPort != null) {
+                OutlinedButton(
+                    onClick = onProbe,
+                    enabled = probe.reachability != EndpointReachability.Checking,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Outlined.SettingsEthernet, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (probe.reachability == EndpointReachability.Checking) "正在检测端点" else "检测已保存端点")
+                }
+            }
             device.snapshot?.let { snapshot ->
                 Surface(color = Color.White.copy(alpha = 0.74f), shape = RoundedCornerShape(12.dp)) {
                     Column(Modifier.padding(10.dp)) {
@@ -477,6 +493,32 @@ private fun DeviceCard(
                     Button(onClick = onConnect, modifier = Modifier.weight(1f), enabled = device.connectionPort != null) { Icon(Icons.Outlined.Link, null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)); Text("连接") }
                     IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "删除", tint = Muted) }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EndpointProbeStatus(probe: EndpointProbe) {
+    val color = when (probe.reachability) {
+        EndpointReachability.Reachable -> Mint
+        EndpointReachability.Unreachable -> Danger
+        EndpointReachability.Checking -> Color(0xFFD97706)
+        EndpointReachability.Unknown -> Muted
+    }
+    val checkedAt = probe.checkedAt?.let { " · ${formatTime(it)}" }.orEmpty()
+    val latency = probe.latencyMillis?.let { " · ${it}ms" }.orEmpty()
+    Surface(color = color.copy(alpha = 0.10f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (probe.reachability == EndpointReachability.Checking) {
+                CircularProgressIndicator(Modifier.size(15.dp), color = color, strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Outlined.SettingsEthernet, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(probe.reachability.label, color = color, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text("${probe.detail}$latency$checkedAt", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
             }
         }
     }

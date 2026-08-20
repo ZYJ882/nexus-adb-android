@@ -27,6 +27,26 @@ class AdbModelsTest {
     }
 
     @Test
+    fun `ui state keeps endpoint probe per saved device`() {
+        val television = SavedDevice(alias = "客厅电视", host = "192.168.187.23", connectionPort = 5555)
+        val state = AdbUiState(
+            devices = listOf(television),
+            endpointProbes = mapOf(
+                television.id to EndpointProbe(
+                    reachability = EndpointReachability.Reachable,
+                    detail = "TCP 连接已建立",
+                    checkedAt = 1_000L,
+                    latencyMillis = 24L
+                )
+            )
+        )
+
+        assertEquals(EndpointReachability.Reachable, state.probeFor(television.id).reachability)
+        assertEquals(24L, state.probeFor(television.id).latencyMillis)
+        assertEquals(EndpointReachability.Unknown, state.probeFor("unknown-device").reachability)
+    }
+
+    @Test
     fun `ui state counts only connected sessions`() {
         val first = SavedDevice(alias = "A", host = "192.168.1.10", pairingPort = 40000, connectionPort = 40001)
         val second = SavedDevice(alias = "B", host = "192.168.1.11", pairingPort = 40002, connectionPort = 40003)

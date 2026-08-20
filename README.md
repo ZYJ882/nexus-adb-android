@@ -1,0 +1,100 @@
+# Nexus ADB
+
+> **Nexus ADB** 是一款 Kotlin + Jetpack Compose 原生 Android 应用。它让这台设备作为 ADB 客户端，经目标设备所有者主动开启的无线调试流程，配对并管理多个 Android 设备。
+
+Nexus ADB 面向**自己拥有的设备**或**已获得设备所有者明确授权**的维护、测试和开发场景。它不是远程控制、设备发现或绕过认证工具；不会扫描局域网、猜测配对码、静默连接或绕过设备端的 RSA/TLS 认证。
+
+## 已实现功能
+
+| 模块 | 实现内容 |
+| --- | --- |
+| 受权配对 | 手动录入目标设备显示的 IP/主机名、配对端口、连接端口及 6 位一次性配对码，并要求使用者确认设备所有权或授权。 |
+| 多设备目录 | 保存多个设备的别名、端点、上次连接状态与只读快照；每个会话由唯一设备 ID 隔离。 |
+| 会话管理 | 连接、断开、刷新设备标识、移除本地记录，以及显示配对、连接或错误状态。 |
+| 只读查询 | 提供设备标识、电量、网络和存储摘要等预置查询，并限制输出长度。 |
+| 受控 Shell | 允许在当前选中的已连接设备上执行一条手动输入的 Shell 指令，但要求应用内再次确认授权。 |
+| 本机身份 | 为本安装创建独立 RSA ADB 客户端身份；私钥与证书使用 Android 加密存储保护，配对码只存在于当前操作内存中。 |
+| 安全说明 | 在应用内解释目标设备端的撤销路径，并明确本地删除记录不会撤销目标设备上的信任。 |
+
+## 使用条件
+
+Android 官方文档说明，手机端无线调试要求目标设备运行 Android 11（API 30）或以上，并由设备端通过 QR 码或一次性配对码显式配对。设备和客户端通常需要位于同一可访问网络；配对关系可由设备所有者在系统“无线调试”页面忘记，或通过“撤销 USB 调试授权”清除。[1]
+
+| 条件 | 要求 |
+| --- | --- |
+| 客户端设备 | Android 8.0（API 26）或更高；本项目的最低 SDK 为 26。 |
+| 目标设备 | 无线调试配对建议为 Android 11（API 30）或更高。 |
+| 授权 | 目标设备必须由所有者解锁并主动开启“无线调试”。 |
+| 网络 | 客户端与目标端须在可相互访问的网络；企业、访客 Wi‑Fi 或 AP 隔离可能阻断连接。 |
+| 配对信息 | 设备别名、主机/IP、配对端口、连接端口与当前的 6 位配对码。配对端口与连接端口并不相同。 |
+
+## 快速开始
+
+在目标设备中依次打开 **设置 → 开发者选项 → 无线调试**。设备所有者应允许当前网络上的无线调试，然后选择“使用配对码配对设备”，记录该页面显示的 IP 地址、配对端口和 6 位代码。随后回到无线调试主页面，记录“IP 地址和端口”中的连接端口。[1]
+
+在 Nexus ADB 中，先在“概览”或“安全”页创建本机 ADB 身份，再进入“配对”页填写上述内容。勾选所有权或明确授权确认后，选择“配对并建立会话”。成功后，设备会出现在“设备”目录中，可在其中断开、重连、刷新快照或打开“命令”页。
+
+> **重要提示：** 配对端口只用于一次性配对，连接端口用于后续 ADB 会话。请以目标设备当时显示的数字为准，不要假设固定端口。
+
+## 安全与隐私边界
+
+| 数据或能力 | Nexus ADB 的处理方式 |
+| --- | --- |
+| 配对码 | 仅用于当前配对调用；不写入 DataStore、操作日志或设备目录。 |
+| ADB 客户端私钥 | 使用 Android 加密存储保护；不在 UI、日志、备份文件或网络请求中显示或导出。 |
+| 已保存设备目录 | 仅保存别名、主机/IP、端口、时间戳、最近错误和只读设备快照。 |
+| 设备端授权 | 只能由设备所有者在系统设置中撤销；删除本地记录不会代替设备端“忘记”或“撤销”操作。 |
+| 网络行为 | 不进行 LAN 扫描、端口枚举、后台自动重连或未经请求的设备发现。 |
+| Shell 指令 | 预置按钮是只读查询；自定义单行指令须在已连接的选中设备上进行额外确认。 |
+
+## 技术架构
+
+```text
+Compose UI
+   │
+AdbViewModel ─── DeviceRepository (Preferences DataStore)
+   │
+AdbGateway ─── libadb-android
+   │
+AdbIdentityStore (EncryptedSharedPreferences + Android Keystore master key)
+```
+
+`AdbGateway` 将 ADB 配对、连接、断开与命令流处理集中封装；UI 不直接接触 socket、私钥或配对码。依赖的 `libadb-android` 提供 `pair(host, port, pairingCode)`、`connect(host, port)` 和 ADB 流 API；其项目声明可采用 Apache-2.0 路径，本仓库据此使用并在第三方声明中记录。[2]
+
+Nexus ADB 的产品与模块边界参考 Shizuku/Stellar 的“特权会话需显式启动、可见授权、会话隔离”的架构理念，但它是独立实现，并不包含其源码、名称、图标、二进制或 Binder API。[3] [4]
+
+## 构建
+
+构建环境需要 **Java 17**、**Android SDK Platform 35** 与 **Build Tools 35.0.0**。配置 SDK 后执行：
+
+```bash
+export JAVA_HOME=/path/to/jdk-17
+export ANDROID_HOME=/path/to/android-sdk
+./gradlew :app:assembleDebug
+```
+
+Debug APK 输出路径：
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+执行单元测试：
+
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+## 许可证与致谢
+
+Nexus ADB 的自主代码采用 [MIT License](LICENSE)。`libadb-android` 以 GPL-3.0-or-later 或 Apache-2.0 双重许可发布；本项目选择 Apache-2.0 路径。完整第三方材料与义务见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+## 参考资料
+
+[1] [Android Developers: Android Debug Bridge — Connect to a device over Wi‑Fi](https://developer.android.com/tools/adb)
+
+[2] [MuntashirAkon/libadb-android](https://github.com/MuntashirAkon/libadb-android)
+
+[3] [RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku)
+
+[4] [roro2239/Stellar](https://github.com/roro2239/Stellar)

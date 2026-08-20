@@ -50,6 +50,9 @@ class DeviceRepository(private val context: Context) {
                 val alias = value.optString("alias")
                 val host = value.optString("host")
                 if (id.isBlank() || alias.isBlank() || host.isBlank()) continue
+                val mode = runCatching {
+                    AdbConnectionMode.valueOf(value.optString("connectionMode", AdbConnectionMode.WirelessPairing.name))
+                }.getOrDefault(AdbConnectionMode.WirelessPairing)
                 add(
                     SavedDevice(
                         id = id,
@@ -57,6 +60,7 @@ class DeviceRepository(private val context: Context) {
                         host = host,
                         pairingPort = value.optInt("pairingPort", 0),
                         connectionPort = value.optInt("connectionPort", -1).takeIf { it > 0 },
+                        connectionMode = mode,
                         createdAt = value.optLong("createdAt", System.currentTimeMillis()),
                         lastConnectedAt = value.optLong("lastConnectedAt", -1).takeIf { it > 0 },
                         lastError = value.optString("lastError").takeIf { it.isNotBlank() },
@@ -73,6 +77,7 @@ class DeviceRepository(private val context: Context) {
         .put("host", device.host)
         .put("pairingPort", device.pairingPort)
         .put("connectionPort", device.connectionPort ?: -1)
+        .put("connectionMode", device.connectionMode.name)
         .put("createdAt", device.createdAt)
         .put("lastConnectedAt", device.lastConnectedAt ?: -1)
         .put("lastError", device.lastError.orEmpty())

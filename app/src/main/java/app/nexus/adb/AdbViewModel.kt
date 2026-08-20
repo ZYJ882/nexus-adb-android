@@ -86,7 +86,8 @@ class AdbViewModel(application: Application) : AndroidViewModel(application) {
             alias = alias.trim(),
             host = host.trim(),
             pairingPort = pairingPort,
-            connectionPort = connectionPort
+            connectionPort = connectionPort,
+            connectionMode = AdbConnectionMode.WirelessPairing
         )
         launchTask("正在与 ${device.alias} 配对…") {
             try {
@@ -96,6 +97,44 @@ class AdbViewModel(application: Application) : AndroidViewModel(application) {
                 addLog(device.id, "配对成功", "已保存 ${device.alias} 的连接端点；配对码未保存在本机。")
                 updateSession(device.id, DeviceConnectionState.Connecting, "配对完成，正在建立 ADB 会话")
                 connectInternal(device)
+            } catch (error: Throwable) {
+                updateSession(device.id, DeviceConnectionState.Error, error.toUserMessage())
+                throw error
+            }
+        }
+    }
+
+    fun connectLegacyTcp(alias: String, host: String, portText: String, ownerAcknowledged: Boolean) {
+        val port = portText.toIntOrNull()
+        when {
+            !identityStore.hasIdentity() -> {
+                addFailure("需要客户端身份", "请先创建本机 ADB 身份，再连接已开启 TCP ADB 的旧设备。")
+                return
+            }
+            !ownerAcknowledged -> {
+                addFailure("需要授权确认", "请先确认你拥有目标设备或已获得设备所有者的明确授权。")
+                return
+            }
+            alias.trim().isBlank() || host.trim().isBlank() -> {
+                addFailure("信息不完整", "请填写设备别名和 IP 地址或主机名。")
+                return
+            }
+            port == null || port !in 1..65535 -> {
+                addFailure("TCP 端口无效", "请输入设备所有者已启用的 TCP ADB 端口；旧电视常见为 5555。")
+                return
+            }
+        }
+        val device = SavedDevice(
+            alias = alias.trim(),
+            host = host.trim(),
+            connectionPort = port,
+            connectionMode = AdbConnectionMode.LegacyTcp
+        )
+        launchTask("正在直连 ${device.alias}…") {
+            try {
+                updateSession(device.id, DeviceConnectionState.Connecting, "正在直接连接 ${device.endpoint}")
+                connectInternal(device)
+                addLog(device.id, "TCP ADB 直连成功", "已连接 ${device.alias}；目标设备的 RSA 授权仍由设备所有者控制。")
             } catch (error: Throwable) {
                 updateSession(device.id, DeviceConnectionState.Error, error.toUserMessage())
                 throw error

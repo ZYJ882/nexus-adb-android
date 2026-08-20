@@ -10,6 +10,11 @@ enum class DeviceConnectionState(val label: String) {
     Error("需处理")
 }
 
+enum class AdbConnectionMode(val label: String, val shortLabel: String) {
+    WirelessPairing("无线调试配对", "配对"),
+    LegacyTcp("旧设备 TCP ADB", "TCP 直连")
+}
+
 data class DeviceSnapshot(
     val manufacturer: String = "",
     val model: String = "",
@@ -28,8 +33,9 @@ data class SavedDevice(
     val id: String = UUID.randomUUID().toString(),
     val alias: String,
     val host: String,
-    val pairingPort: Int,
+    val pairingPort: Int = 0,
     val connectionPort: Int?,
+    val connectionMode: AdbConnectionMode = AdbConnectionMode.WirelessPairing,
     val createdAt: Long = System.currentTimeMillis(),
     val lastConnectedAt: Long? = null,
     val lastError: String? = null,

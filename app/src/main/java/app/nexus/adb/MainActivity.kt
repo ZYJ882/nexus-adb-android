@@ -189,7 +189,7 @@ private fun OverviewScreen(state: AdbUiState, viewModel: AdbViewModel, onOpenPai
         item {
             InfoCard(
                 title = "仅连接受权设备",
-                body = "目标设备必须由所有者解锁并主动开启“无线调试”。本应用要求你在设备侧取得当前配对 IP、端口与一次性 6 位配对码。",
+                body = "Android 11+ 设备须由所有者开启无线调试并提供配对信息；旧电视则必须已由所有者开启 TCP ADB 监听，首次连接可能需确认 RSA 授权。",
                 accent = Mint,
                 icon = Icons.Outlined.VerifiedUser
             )
@@ -258,41 +258,72 @@ private fun MetricCard(title: String, value: String, caption: String, background
 
 @Composable
 private fun PairScreen(state: AdbUiState, viewModel: AdbViewModel) {
+    var connectionMode by rememberSaveable { mutableStateOf(AdbConnectionMode.WirelessPairing.name) }
     var alias by rememberSaveable { mutableStateOf("") }
     var host by rememberSaveable { mutableStateOf("") }
     var pairingPort by rememberSaveable { mutableStateOf("") }
     var connectionPort by rememberSaveable { mutableStateOf("") }
     var pairingCode by rememberSaveable { mutableStateOf("") }
+    var legacyPort by rememberSaveable { mutableStateOf("5555") }
     var acknowledged by rememberSaveable { mutableStateOf(false) }
+    val isLegacyTcp = connectionMode == AdbConnectionMode.LegacyTcp.name
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("配对新设备", color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Text("在目标设备的“开发者选项 → 无线调试 → 使用配对码配对设备”中查看以下信息。不同于配对端口，连接端口在无线调试主页面显示。", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        Text("添加受权设备", color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text("选择目标设备实际启用的 ADB 方式。应用只连接你手动填写的端点，不扫描局域网或尝试开启设备端调试。", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            AssistChip(
+                onClick = { connectionMode = AdbConnectionMode.WirelessPairing.name },
+                label = { Text("Android 11+ 配对") },
+                leadingIcon = { Icon(Icons.Outlined.AddLink, null, Modifier.size(17.dp)) },
+                colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(containerColor = if (!isLegacyTcp) SoftBlue else Color.White)
+            )
+            AssistChip(
+                onClick = { connectionMode = AdbConnectionMode.LegacyTcp.name },
+                label = { Text("旧电视 TCP") },
+                leadingIcon = { Icon(Icons.Outlined.SettingsEthernet, null, Modifier.size(17.dp)) },
+                colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(containerColor = if (isLegacyTcp) SoftBlue else Color.White)
+            )
+        }
         if (!state.identityReady) {
-            InfoCard("先创建本机身份", "每次配对会使用此安装独有的 ADB 客户端密钥。创建后，请在目标设备侧继续配对。", Blue, Icons.Outlined.Key)
+            InfoCard("先创建本机身份", "所有连接都使用此安装独有的 ADB 客户端密钥；电视端仍可要求所有者确认 RSA 授权。", Blue, Icons.Outlined.Key)
             Button(onClick = viewModel::prepareIdentity, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("创建客户端身份") }
         }
-        PairStep(number = "1", text = "目标设备已解锁、已开启无线调试，并处于可访问的网络。")
-        PairStep(number = "2", text = "选择“使用配对码配对设备”，记录 IP、配对端口和当前显示的 6 位代码。")
-        PairStep(number = "3", text = "返回无线调试主页面，记录“IP 地址和端口”中的连接端口。")
-        OutlinedTextField(value = alias, onValueChange = { alias = it }, label = { Text("设备别名") }, placeholder = { Text("例如：办公室测试机") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(value = alias, onValueChange = { alias = it }, label = { Text("设备别名") }, placeholder = { Text(if (isLegacyTcp) "例如：客厅电视" else "例如：办公室测试机") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("IP 地址或主机名") }, placeholder = { Text("例如：192.168.1.24") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            NumberField("配对端口", pairingPort, { pairingPort = it }, Modifier.weight(1f))
-            NumberField("连接端口", connectionPort, { connectionPort = it }, Modifier.weight(1f))
+        if (isLegacyTcp) {
+            InfoCard(
+                "旧设备 TCP ADB 直连",
+                "仅适用于设备所有者已在电视开发者选项、USB 初始授权流程或厂商维护设置中开启 ADB TCP 监听的设备。常见端口是 5555，但请以设备实际设置为准。",
+                Cyan,
+                Icons.Outlined.SettingsEthernet
+            )
+            PairStep(number = "1", text = "在电视端由所有者开启 USB 调试 / 网络 ADB，并确认电视与本机在可访问网络。")
+            PairStep(number = "2", text = "填写电视的局域网 IP 与已启用的 ADB TCP 端口；不会搜索或猜测端口。")
+            PairStep(number = "3", text = "首次使用本机身份连接时，若电视显示 RSA 授权提示，请由设备所有者确认。")
+            NumberField("TCP ADB 端口（常见 5555）", legacyPort, { legacyPort = it }, Modifier.fillMaxWidth())
+        } else {
+            Text("在目标设备的“开发者选项 → 无线调试 → 使用配对码配对设备”中查看下列信息。连接端口在无线调试主页面显示。", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            PairStep(number = "1", text = "目标设备已解锁、已开启无线调试，并处于可访问的网络。")
+            PairStep(number = "2", text = "选择“使用配对码配对设备”，记录 IP、配对端口和当前显示的 6 位代码。")
+            PairStep(number = "3", text = "返回无线调试主页面，记录“IP 地址和端口”中的连接端口。")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                NumberField("配对端口", pairingPort, { pairingPort = it }, Modifier.weight(1f))
+                NumberField("连接端口", connectionPort, { connectionPort = it }, Modifier.weight(1f))
+            }
+            OutlinedTextField(
+                value = pairingCode,
+                onValueChange = { pairingCode = it.filter(Char::isDigit).take(6) },
+                label = { Text("一次性 6 位配对码") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                visualTransformation = if (pairingCode.isBlank()) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+            )
         }
-        OutlinedTextField(
-            value = pairingCode,
-            onValueChange = { pairingCode = it.filter(Char::isDigit).take(6) },
-            label = { Text("一次性 6 位配对码") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            visualTransformation = if (pairingCode.isBlank()) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
-        )
         Row(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SoftAmber).clickable { acknowledged = !acknowledged }.padding(10.dp),
             verticalAlignment = Alignment.Top
@@ -303,17 +334,24 @@ private fun PairScreen(state: AdbUiState, viewModel: AdbViewModel) {
         }
         Button(
             onClick = {
-                viewModel.pairAndConnect(alias, host, pairingPort, connectionPort, pairingCode, acknowledged)
+                if (isLegacyTcp) viewModel.connectLegacyTcp(alias, host, legacyPort, acknowledged)
+                else viewModel.pairAndConnect(alias, host, pairingPort, connectionPort, pairingCode, acknowledged)
             },
             enabled = state.identityReady && !state.isBusy,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(15.dp)
         ) {
-            Icon(Icons.Outlined.Link, contentDescription = null)
+            Icon(if (isLegacyTcp) Icons.Outlined.SettingsEthernet else Icons.Outlined.Link, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("配对并建立会话", fontWeight = FontWeight.Bold)
+            Text(if (isLegacyTcp) "直接连接 TCP ADB" else "配对并建立会话", fontWeight = FontWeight.Bold)
         }
-        Text("配对码只用于本次传输，不会保存。若目标设备显示配对失败，请刷新设备端页面以获得新的代码。", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Text(
+            if (isLegacyTcp) "TCP 直连不会在目标设备上开启调试、绕过 RSA 授权或保存任何密码。连接失败时请由设备所有者核对电视端配置。"
+            else "配对码只用于本次传输，不会保存。若目标设备显示配对失败，请刷新设备端页面以获得新的代码。",
+            color = Muted,
+            fontSize = 12.sp,
+            lineHeight = 18.sp
+        )
     }
 }
 
@@ -358,7 +396,7 @@ private fun DevicesScreen(state: AdbUiState, viewModel: AdbViewModel, onOpenPair
             }
         }
         if (state.devices.isEmpty()) {
-            item { EmptyCard("还没有设备", "在“配对”页输入目标设备无线调试页面显示的地址、端口与一次性配对码。") }
+            item { EmptyCard("还没有设备", "在“配对”页选择 Android 11+ 无线调试配对，或选择已开启 TCP ADB 的旧电视直连。") }
         } else {
             items(state.devices, key = { it.id }) { device ->
                 DeviceCard(
@@ -417,7 +455,7 @@ private fun DeviceCard(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(device.alias, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text(device.snapshot?.displayName ?: device.endpoint, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${device.connectionMode.shortLabel} · ${device.snapshot?.displayName ?: device.endpoint}", color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 StatusBadge(session.state.label, statusColor)
             }

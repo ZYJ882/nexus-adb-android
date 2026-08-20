@@ -13,6 +13,20 @@ class AdbModelsTest {
     }
 
     @Test
+    fun `legacy tcp device keeps its explicit endpoint and mode`() {
+        val television = SavedDevice(
+            alias = "客厅电视",
+            host = "192.168.187.23",
+            connectionPort = 5555,
+            connectionMode = AdbConnectionMode.LegacyTcp
+        )
+
+        assertEquals("192.168.187.23:5555", television.endpoint)
+        assertEquals(AdbConnectionMode.LegacyTcp, television.connectionMode)
+        assertEquals("TCP 直连", television.connectionMode.shortLabel)
+    }
+
+    @Test
     fun `ui state counts only connected sessions`() {
         val first = SavedDevice(alias = "A", host = "192.168.1.10", pairingPort = 40000, connectionPort = 40001)
         val second = SavedDevice(alias = "B", host = "192.168.1.11", pairingPort = 40002, connectionPort = 40003)

@@ -1,8 +1,13 @@
 package app.nexus.adb
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +79,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -82,6 +88,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.DateFormat
@@ -267,6 +274,16 @@ private fun PairScreen(state: AdbUiState, viewModel: AdbViewModel) {
     var legacyPort by rememberSaveable { mutableStateOf("5555") }
     var acknowledged by rememberSaveable { mutableStateOf(false) }
     val isLegacyTcp = connectionMode == AdbConnectionMode.LegacyTcp.name
+    val context = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) PairingDiscoveryService.start(context)
+    }
+    fun startNotificationPairing() {
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (needsPermission) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else PairingDiscoveryService.start(context)
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -332,6 +349,23 @@ private fun PairScreen(state: AdbUiState, viewModel: AdbViewModel) {
             Spacer(Modifier.width(7.dp))
             Text("我确认拥有目标设备，或已获得设备所有者明确授权；我不会将本工具用于未获许可的设备。", color = Ink, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp))
         }
+        if (!isLegacyTcp) {
+            InfoCard(
+                "通知栏配对服务",
+                "可主动开始短时搜索已开启的无线调试配对服务。找到后会在通知栏显示“输入配对码”；完成、失败、超时或点击停止搜索后服务会结束。",
+                Cyan,
+                Icons.Outlined.AddLink
+            )
+            OutlinedButton(
+                onClick = ::startNotificationPairing,
+                enabled = acknowledged && !state.isBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Outlined.SettingsEthernet, null, Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("在通知栏中查找并输入配对码")
+            }
+        }
         Button(
             onClick = {
                 if (isLegacyTcp) viewModel.connectLegacyTcp(alias, host, legacyPort, acknowledged)
@@ -347,7 +381,7 @@ private fun PairScreen(state: AdbUiState, viewModel: AdbViewModel) {
         }
         Text(
             if (isLegacyTcp) "TCP 直连不会在目标设备上开启调试、绕过 RSA 授权或保存任何密码。连接失败时请由设备所有者核对电视端配置。"
-            else "配对码只用于本次传输，不会保存。若目标设备显示配对失败，请刷新设备端页面以获得新的代码。",
+            else "配对码只用于本次传输，不会保存。也可在确认授权后选择“在通知栏中查找并输入配对码”；该方式只发现标准无线调试配对服务，不扫描 IP 或端口。",
             color = Muted,
             fontSize = 12.sp,
             lineHeight = 18.sp

@@ -64,6 +64,15 @@ class AdbModelsTest {
     }
 
     @Test
+    fun `notification pairing code accepts exactly six digits`() {
+        assertEquals("914827", PairingCodePolicy.normalise("91 48-27"))
+        assertEquals("123456", PairingCodePolicy.normalise("123456789"))
+        assertTrue(PairingCodePolicy.isValid("914827"))
+        assertFalse(PairingCodePolicy.isValid("91482"))
+        assertFalse(PairingCodePolicy.isValid("91482A"))
+    }
+
+    @Test
     fun `preconfigured queries do not contain common mutating adb shell actions`() {
         val prohibited = listOf(" rm ", " pm install", " pm uninstall", "settings put", "am force-stop", "reboot")
         ReadOnlyCommand.entries.forEach { query ->

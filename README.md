@@ -9,6 +9,7 @@ Nexus ADB 面向**自己拥有的设备**或**已获得设备所有者明确授�
 | 模块 | 实现内容 |
 | --- | --- |
 | Android 11+ 受权配对 | 手动录入目标设备显示的 IP/主机名、配对端口、连接端口及 6 位一次性配对码，并要求使用者确认设备所有权或授权。 |
+| 通知栏配对服务 | 用户主动启动短时前台 mDNS 配对服务查找；找到标准无线调试配对服务后，可在通知栏直接输入一次性 6 位码并停止搜索。 |
 | 旧电视 TCP 直连 | 对设备所有者已启用 TCP ADB 监听的旧 Android TV，手动填写 IP/主机与实际端口（常见为 5555）直接连接；不扫描、不开启端口、不绕过 RSA 授权。 |
 | 多设备目录 | 保存多个设备的别名、端点、上次连接状态与只读快照；每个会话由唯一设备 ID 隔离。 |
 | 会话管理 | 连接、断开、刷新设备标识、移除本地记录，以及显示配对、连接或错误状态。 |
@@ -43,26 +44,28 @@ Android 官方文档说明，手机端无线调试要求目标设备运行 Andro
 
 在“设备”页点击 **检测已保存端点**，应用只对该设备当前保存的 `IP/主机:端口` 发起一次 TCP 连接尝试并显示结果。端点可达不代表该服务一定是 ADB，也不代表本机已经获得 ADB 授权；检测不会生成主机、修改端口、扫描网段、枚举端口或在后台重复执行。
 
+也可以在确认授权后点击 **在通知栏中查找并输入配对码**。Android 13+ 会先请求通知权限；同意后，应用显示一条可停止的前台通知，并仅通过 mDNS 查找 `_adb-tls-pairing._tcp.`。目标设备所有者在无线调试页选择“使用配对码配对设备”后，通知会显示“输入配对码”；输入当前 6 位代码即可提交。成功后应用短暂查找 `_adb-tls-connect._tcp.` 以保存安全连接端点。该服务在成功、失败、90 秒未发现、连接服务超时或点“停止搜索”时结束。[5] [6] [7]
+
 ## 安全与隐私边界
 
 | 数据或能力 | Nexus ADB 的处理方式 |
 | --- | --- |
-| 配对码 | 仅用于 Android 11+ 当前配对调用；不写入 DataStore、操作日志或设备目录。 |
+| 配对码 | 手动或通知栏直接回复的 6 位码都仅用于当前配对调用；不写入 DataStore、操作日志、设备目录或通知正文。 |
 | TCP 直连端点 | 仅保存用户手动确认的别名、IP/主机和端口；不扫描局域网、枚举端口或尝试打开目标端口。 |
 | ADB 客户端私钥 | 使用 Android 加密存储保护；不在 UI、日志、备份文件或网络请求中显示或导出。 |
 | 已保存设备目录 | 仅保存别名、主机/IP、端口、时间戳、最近错误和只读设备快照。 |
 | 设备端授权 | 只能由设备所有者在系统设置中撤销；删除本地记录不会代替设备端“忘记”或“撤销”操作。 |
-| 网络行为 | 手动检测仅针对单一已保存端点；不进行 LAN 扫描、端口枚举、后台轮询、后台自动重连或未经请求的设备发现。 |
+| 网络行为 | 手动检测仅针对单一已保存端点；通知栏配对服务仅在用户主动启动的短时前台会话中查找 `_adb-tls-pairing._tcp.` 与 `_adb-tls-connect._tcp.`，不进行 LAN 扫描、端口枚举、后台轮询、后台自动重连或任意服务发现。 |
 | Shell 指令 | 预置按钮是只读查询；自定义单行指令须在已连接的选中设备上进行额外确认。 |
 
 ## 技术架构
 
 ```text
-Compose UI
-   │
+Compose UI ─── PairingDiscoveryService（用户主动启动）
+   │                       │
 AdbViewModel ─── DeviceRepository (Preferences DataStore)
-   │
-AdbGateway ─── libadb-android
+   │                       │
+AdbGateway ─── libadb-android  ◀── NsdManager + 通知栏 RemoteInput
    │
 EndpointChecker ─── 单一已保存端点的 TCP 连接验证
    │
@@ -108,3 +111,11 @@ Nexus ADB 的自主代码采用 [MIT License](LICENSE)。`libadb-android` 以 GP
 [3] [RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku)
 
 [4] [roro2239/Stellar](https://github.com/roro2239/Stellar)
+
+[5] [Android Developers — Foreground services overview](https://developer.android.com/develop/background-work/services/fgs)
+
+[6] [Android Developers — Use network service discovery](https://developer.android.com/develop/connectivity/wifi/use-nsd)
+
+[7] [Android Developers Blog — Notifications in Android N: Direct Reply](https://android-developers.googleblog.com/2016/06/notifications-in-android-n.html)
+
+[8] [AOSP/LineageOS — Architecture of ADB WiFi](https://github.com/LineageOS/android_packages_modules_adb/blob/lineage-23.2/docs/dev/adb_wifi.md)
